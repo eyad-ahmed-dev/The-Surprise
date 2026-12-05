@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The surprise</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;overflow:hidden;font-family:"Segoe UI",Tahoma,sans-serif;color:#fff;
+    background:radial-gradient(circle at 50% 40%,#3b1f6b,#12082b 70%);}
+  body.danger{animation:shake .25s infinite;background:radial-gradient(circle at 50% 40%,#7a0f1f,#1a0309 70%)}
+  @keyframes shake{0%,100%{transform:translate(0)}25%{transform:translate(-6px,3px)}75%{transform:translate(6px,-3px)}}
+  #flash{position:fixed;inset:0;background:#fff3c4;opacity:0;z-index:9;pointer-events:none}
+  body.boom{animation:shake .08s infinite}
+  canvas{position:fixed;inset:0;z-index:1;pointer-events:none}
+  .screen{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    text-align:center;z-index:5;padding:20px}
+  .hidden{display:none!important}
+  h1{font-size:clamp(28px,6vw,56px);margin-bottom:20px;text-shadow:0 0 25px #ff7ad9}
+  button{font:inherit;font-size:24px;padding:16px 40px;border:0;border-radius:50px;cursor:pointer;
+    background:linear-gradient(135deg,#ff5fa2,#ffb347);color:#fff;font-weight:700;
+    box-shadow:0 8px 30px rgba(255,95,162,.6);animation:pulse 1.2s infinite}
+  @keyframes pulse{50%{transform:scale(1.08)}}
+  #num{font-size:clamp(120px,32vw,300px);font-weight:900;line-height:1;
+    text-shadow:0 0 40px #7ad7ff,0 0 80px #7ad7ff}
+  #num.pop{animation:pop .5s}
+  @keyframes pop{0%{transform:scale(1.6);opacity:.3}100%{transform:scale(1);opacity:1}}
+  body.danger #num{text-shadow:0 0 40px #ff3b3b,0 0 90px #ff3b3b;color:#ffd0d0}
+  #hint{font-size:clamp(18px,3.5vw,30px);margin-top:10px;min-height:40px}
+  .float{position:fixed;bottom:-60px;z-index:3;font-size:40px;cursor:pointer;user-select:none;
+    animation:rise linear forwards}
+  @keyframes rise{to{transform:translateY(-120vh) rotate(25deg)}}
+  .rose{position:fixed;top:-60px;z-index:4;pointer-events:none;animation:fall linear forwards}
+  @keyframes fall{to{transform:translateY(120vh) rotate(360deg)}}
+  #bday h1{font-size:clamp(34px,8vw,80px);animation:glow 1.5s infinite alternate}
+  @keyframes glow{to{text-shadow:0 0 50px #ffd34d,0 0 90px #ff5fa2}}
+  #cake{font-size:clamp(90px,20vw,180px);animation:bounce 1s infinite}
+  @keyframes bounce{50%{transform:translateY(-20px) scale(1.05)}}
+  #late{font-size:clamp(20px,4vw,34px);margin-top:18px;opacity:0;transition:opacity 1.5s}
+  #late.show{opacity:1}
+  #again{font-size:18px;padding:10px 26px;margin-top:26px;animation:none;opacity:0;transition:opacity 1s}
+  #again.show{opacity:1}
+</style>
+</head>
+<body>
+<canvas id="fx"></canvas>
+<div id="flash"></div>
+
+<div class="screen" id="start">
+  <div style="font-size:90px;margin-bottom:20px">🎁</div>
+  <button id="go">ابدأ ▶</button>
+</div>
+
+<div class="screen hidden" id="count">
+  <div id="num">20</div>
+  <div id="hint"></div>
+</div>
+
+<div class="screen hidden" id="bday">
+  <div id="cake">🎂</div>
+  <h1>Happy Birthday يا سلمى 🎉</h1>
+  <div id="late">معلش جاي متأخر 🙏</div>
+  <button id="again">🔁 تاني</button>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let ac, timers = [], running = false;
+
+/* ---------- Sound (Web Audio) ---------- */
+function beep(freq, start, dur, type='square', vol=.25){
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = type; o.frequency.value = freq;
+  g.gain.setValueAtTime(0, start);
+  g.gain.linearRampToValueAtTime(vol, start+.005);
+  g.gain.exponentialRampToValueAtTime(.0001, start+dur);
+  o.connect(g).connect(ac.destination);
+  o.start(start); o.stop(start+dur+.02);
+}
+let tock = false;
+function tick(){ tock=!tock; beep(tock?1000:750, ac.currentTime, .06, 'square', .3); }
+function warning(){ for(let i=0;i<3;i++) beep(1600, ac.currentTime+i*.14, .08, 'square', .3); } // tt-tt-tt
+function alarm(){
+  const t = ac.currentTime;
+  for(let i=0;i<6;i++){ beep(i%2?660:990, t+i*.25, .22, 'sawtooth', .35); }
+}
+function explosion(){
+  const t=ac.currentTime, len=ac.sampleRate*2.2;
+  const buf=ac.createBuffer(1,len,ac.sampleRate), d=buf.getChannelData(0);
+  for(let i=0;i<len;i++) d[i]=(Math.random()*2-1)*Math.pow(1-i/len,2.2);
+  const src=ac.createBufferSource(); src.buffer=buf;
+  const lp=ac.createBiquadFilter(); lp.type='lowpass';
+  lp.frequency.setValueAtTime(5000,t); lp.frequency.exponentialRampToValueAtTime(120,t+1.8);
+  const g=ac.createGain(); g.gain.value=1.1;
+  src.connect(lp).connect(g).connect(ac.destination); src.start(t);
+  const o=ac.createOscillator(), og=ac.createGain(); o.type='sine';
+  o.frequency.setValueAtTime(140,t); o.frequency.exponentialRampToValueAtTime(30,t+.9);
+  og.gain.setValueAtTime(1,t); og.gain.exponentialRampToValueAtTime(.001,t+1.1);
+  o.connect(og).connect(ac.destination); o.start(t); o.stop(t+1.2);
+}
+function birthdaySong(){
+  const N={C4:261.63,D4:293.66,E4:329.63,F4:349.23,G4:392,A4:440,B4:493.88,
+           C5:523.25,D5:587.33,E5:659.25,F5:698.46,G5:783.99};
+  const m=[['G4',.75],['G4',.25],['A4',1],['G4',1],['C5',1],['B4',2],
+           ['G4',.75],['G4',.25],['A4',1],['G4',1],['D5',1],['C5',2],
+           ['G4',.75],['G4',.25],['G5',1],['E5',1],['C5',1],['B4',1],['A4',2],
+           ['F5',.75],['F5',.25],['E5',1],['C5',1],['D5',1],['C5',2]];
+  let t = ac.currentTime+.2; const beat=.42;
+  m.forEach(([n,d])=>{ beep(N[n], t, d*beat*.95, 'triangle', .4); beep(N[n]*2, t, d*beat*.9,'sine',.1); t+=d*beat; });
+}
+
+/* ---------- Visual effects ---------- */
+const cv=$('fx'), cx=cv.getContext('2d'); let parts=[];
+function resize(){cv.width=innerWidth;cv.height=innerHeight} resize(); addEventListener('resize',resize);
+function burst(x,y,n=60){
+  const h=Math.random()*360;
+  for(let i=0;i<n;i++){const a=Math.random()*6.28,s=2+Math.random()*6;
+    parts.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:1,h:h+Math.random()*40});}
+}
+(function loop(){
+  cx.clearRect(0,0,cv.width,cv.height);
+  parts=parts.filter(p=>p.life>0);
+  parts.forEach(p=>{p.x+=p.vx;p.y+=p.vy;p.vy+=.08;p.life-=.012;
+    cx.fillStyle=`hsla(${p.h},100%,60%,${p.life})`;cx.beginPath();cx.arc(p.x,p.y,3,0,6.28);cx.fill();});
+  requestAnimationFrame(loop);
+})();
+
+function fireBoom(){
+  const cx0=innerWidth/2, cy0=innerHeight/2;
+  for(let i=0;i<420;i++){const a=Math.random()*6.28,sp=1+Math.random()*16;
+    parts.push({x:cx0,y:cy0,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp-1,life:1.2,h:Math.random()*55});}
+  const f=$('flash'); f.style.transition='none'; f.style.opacity=1; void f.offsetWidth;
+  f.style.transition='opacity 1.2s'; f.style.opacity=0;
+  document.body.classList.add('boom'); setTimeout(()=>document.body.classList.remove('boom'),600);
+}
+const floaters=['🎈','🎈','🎈','⭐','💖','🎁','✨','🎀','💻','📡','🔌','💡','⚡','🔋','🛰️','📶'];
+
+/* Electronics parts drawn as SVG */
+const dots=(x0,y0,cols,rows,gap,color)=>{let s='';for(let r=0;r<rows;r++)for(let c=0;c<cols;c++)
+  s+=`<circle cx="${x0+c*gap}" cy="${y0+r*gap}" r="1.3" fill="${color}"/>`;return s;};
+const parts_svg=[
+ // Breadboard
+ `<svg width="110" height="52" viewBox="0 0 110 52"><rect x="1" y="1" width="108" height="50" rx="5" fill="#f4f4f4" stroke="#bbb"/>
+  <rect x="4" y="24" width="102" height="4" fill="#ddd"/>
+  ${dots(8,8,19,3,5.2,'#555')}${dots(8,33,19,3,5.2,'#555')}
+  <path d="M20 8 Q30 -6 45 8" stroke="#e53935" stroke-width="2.5" fill="none"/>
+  <path d="M60 41 Q75 56 90 41" stroke="#1e88e5" stroke-width="2.5" fill="none"/>
+  <rect x="40" y="19" width="14" height="14" fill="#111" rx="2"/></svg>`,
+ // Arduino-style board
+ `<svg width="100" height="70" viewBox="0 0 100 70"><rect x="1" y="1" width="98" height="68" rx="6" fill="#00878f" stroke="#005f66"/>
+  <rect x="-2" y="12" width="22" height="20" fill="#bbb" stroke="#777"/>
+  <rect x="32" y="26" width="30" height="14" fill="#111"/><rect x="70" y="30" width="14" height="14" fill="#222"/>
+  <rect x="25" y="3" width="68" height="6" fill="#111"/><rect x="25" y="61" width="68" height="6" fill="#111"/>
+  <circle cx="80" cy="18" r="3" fill="#ffd54f"/><text x="38" y="52" font-size="7" fill="#fff" font-family="monospace">ARDUINO</text></svg>`,
+ // ESP32 dev board (long, with antenna)
+ `<svg width="50" height="100" viewBox="0 0 50 100"><rect x="2" y="2" width="46" height="96" rx="4" fill="#1a1a2e" stroke="#444"/>
+  <rect x="9" y="8" width="32" height="38" fill="#c9c9c9" stroke="#888"/>
+  <path d="M10 8 h6 v-4 h6 v4 h6 v-4 h6 v4 h4" stroke="#ffb300" stroke-width="2" fill="none"/>
+  <rect x="17" y="54" width="16" height="10" fill="#333"/>
+  <g fill="#d4af37">${[...Array(10)].map((_,i)=>`<rect x="3" y="${50+i*4.5}" width="3" height="2.5"/><rect x="44" y="${50+i*4.5}" width="3" height="2.5"/>`).join('')}</g>
+  <text x="25" y="92" font-size="7" fill="#fff" text-anchor="middle" font-family="monospace">ESP32</text></svg>`
+];
+
+function spawnFloat(){
+  const e=document.createElement('div'); e.className='float';
+  if(Math.random()<.4){ e.innerHTML=parts_svg[Math.random()*parts_svg.length|0]; }
+  else { e.textContent=floaters[Math.random()*floaters.length|0]; e.style.fontSize=(30+Math.random()*40)+'px'; }
+  e.style.left=Math.random()*90+'vw';
+  e.style.animationDuration=(4+Math.random()*4)+'s';
+  e.onclick=ev=>{ burst(ev.clientX,ev.clientY,30); if(ac) beep(600+Math.random()*600,ac.currentTime,.12,'sine',.3); e.remove(); };
+  document.body.appendChild(e); setTimeout(()=>e.remove(),9000);
+}
+function rain(idx,ms){
+  const iv=setInterval(()=>{
+    const e=document.createElement('div'); e.className='rose';
+    e.innerHTML=parts_svg[idx];
+    e.style.left=Math.random()*90+'vw';
+    e.style.transform='scale('+(.8+Math.random()*.6)+')';
+    e.style.animationDuration=(4+Math.random()*3)+'s';
+    document.body.appendChild(e); setTimeout(()=>e.remove(),8000);
+  },260);
+  timers.push(iv); setTimeout(()=>clearInterval(iv),ms);
+}
+function spawnRose(){
+  const e=document.createElement('div'); e.className='rose';
+  e.textContent='💐';
+  e.style.left=Math.random()*97+'vw';
+  e.style.fontSize=(28+Math.random()*34)+'px';
+  e.style.animationDuration=(4+Math.random()*4)+'s';
+  document.body.appendChild(e); setTimeout(()=>e.remove(),9000);
+}
+addEventListener('pointerdown',e=>{ if(running) burst(e.clientX,e.clientY,25); });
+
+/* ---------- Flow ---------- */
+const hints=['في حاجة جاية… 👀','استني بس شوية ⏳','إنتي مش متخيلة اللي جاي 😏',
+  'دوسي على البالونات 🎈','قربنا خلاص…','جهزي نفسك! 🎁'];
+const later=(fn,ms)=>timers.push(setTimeout(fn,ms));
+
+function start(){
+  ac = ac || new (window.AudioContext||window.webkitAudioContext)();
+  if(ac.state==='suspended') ac.resume();
+  running=true;
+  $('start').classList.add('hidden'); $('bday').classList.add('hidden');
+  $('count').classList.remove('hidden');
+  document.body.classList.remove('danger');
+  let n=20, h=0;
+  const show=()=>{ const el=$('num'); el.textContent=n; el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); };
+  show(); tick(); $('hint').textContent=hints[0];
+  const floatT=setInterval(spawnFloat,350); timers.push(floatT);
+  const iv=setInterval(()=>{
+    n--;
+    if(n>0){
+      show();
+      if(n<=5){ document.body.classList.add('danger'); warning(); $('hint').textContent='⚠️ قربنا قربنا ⚠️'; }
+      else { tick(); if(n%3===0) $('hint').textContent=hints[++h%hints.length]; }
+    } else {
+      clearInterval(iv); clearInterval(floatT);
+      show(); alarm();
+      later(()=>{ explosion(); fireBoom(); $('num').style.visibility='hidden'; },1600);
+      later(()=>{ $('num').style.visibility='visible'; celebrate(); },3300);
+    }
+  },1000);
+  timers.push(iv);
+}
+
+function celebrate(){
+  document.body.classList.remove('danger');
+  $('count').classList.add('hidden'); $('bday').classList.remove('hidden');
+  $('late').classList.remove('show'); $('again').classList.remove('show');
+  birthdaySong();
+  const fw=setInterval(()=>burst(Math.random()*innerWidth,Math.random()*innerHeight*.6,70),500);
+  timers.push(fw);
+  later(()=>$('late').classList.add('show'),5000);
+  later(()=>{$('again').classList.add('show');running=false},11000);
+  later(()=>{clearInterval(fw)},22000);
+  // after the song: Arduinos only, then ESP32 only, then breadboards only
+  later(()=>rain(1,6000),11000);
+  later(()=>rain(2,6000),17500);
+  later(()=>rain(0,6000),24000);
+}
+
+function reset(){ timers.forEach(t=>{clearTimeout(t);clearInterval(t)}); timers=[];
+  document.querySelectorAll('.float,.rose').forEach(e=>e.remove()); start(); }
+
+$('go').onclick=start;
+$('again').onclick=reset;
+</script>
+</body>
+</html>
